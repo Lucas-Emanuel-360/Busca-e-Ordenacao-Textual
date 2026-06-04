@@ -4,7 +4,7 @@
 
 // Aqui incluir os .hpp das tarefas quando forem criando
  #include "../include/kmp.hpp"
-// #include "../include/hash.hpp"
+ #include "../include/hash.hpp"
 
 using namespace std;
 
@@ -23,7 +23,7 @@ void exibirMenu() {
 
 int main() {
     int opcao = 0;
-    string caminhoTexto = "data/texto_teste.txt";
+    string caminhoTexto = "data/texto_teste1.txt";
     string caminhoDicionario = "data/lexico.txt";
 
     cout << "[SISTEMA] Carregando arquivos...\n";
@@ -63,12 +63,30 @@ int main() {
     buscarKMP(textoSanitizado, palavra);
     break;
 }
-            case 2:
+case 2: {
                 cout << "\n[Tarefa 2] Iniciando modulo KMP Curinga...\n";
+                cout << "Digite a palavra que deseja buscar (use * como curinga, ex: c*sa): ";
+                string palavraCuringa;
+                cin >> palavraCuringa;
+                
+                // Converte a palavra buscada para minúsculo, mas ignora o asterisco
+                for(int i = 0; i < palavraCuringa.length(); i++){
+                    if(palavraCuringa[i] != '*') {
+                        palavraCuringa[i] = tolower(palavraCuringa[i]);
+                    }
+                }
+                
+                buscarKMPCuringa(textoSanitizado, palavraCuringa);
                 break;
-            case 3:
-                cout << "\n[Tarefa 5] Iniciando Tabela Hash...\n";
-                // verificarOrtografia(textoSanitizado, dicionarioSanitizado);
+            }
+case 3:
+                cout << "\n[Tarefa 3] Iniciando Varredura Ortografica (Tabela Hash)...\n";
+                // Checa se os arquivos foram carregados corretamente antes de tentar rodar
+                if(textoSanitizado == "" || dicionarioSanitizado == "") {
+                    cout << "[ERRO] O texto ou o dicionario nao estao carregados. Verifique os arquivos na pasta 'data/'.\n";
+                } else {
+                    verificarOrtografia(textoSanitizado, dicionarioSanitizado);
+                }
                 break;
             case 4:
                 cout << "\n[Tarefa 6] Iniciando Distancia de Levenshtein...\n";
