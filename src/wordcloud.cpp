@@ -7,27 +7,27 @@
 
 using namespace std;
 
-static int partition(Vetor<HashNode<string, int>> &v, int lo, int hi)
+static int partition(Vetor<HashNode<string, int> *> &v, int lo, int hi)
 {
-    int pivot = v[hi].valor;
+    int pivot = v[hi]->valor;
     int i = lo - 1;
     for (int j = lo; j < hi; j++)
     {
-        if (v[j].valor > pivot)
+        if (v[j]->valor > pivot)
         {
-            HashNode<string, int> tmp = v[i + 1];
-            v[i + 1] = v[j];
-            v[j] = tmp;
             i++;
+            HashNode<string, int> *tmp = v[i];
+            v[i] = v[j];
+            v[j] = tmp;
         }
     }
-    HashNode<string, int> tmp = v[i + 1];
+    HashNode<string, int> *tmp = v[i + 1];
     v[i + 1] = v[hi];
     v[hi] = tmp;
     return i + 1;
 }
 
-static void quickSort(Vetor<HashNode<string, int>> &v, int lo, int hi)
+static void quickSort(Vetor<HashNode<string, int> *> &v, int lo, int hi)
 {
     if (lo < hi)
     {
@@ -66,7 +66,7 @@ void gerarNuvemDePalavras(const string &textoSanitizado, int topN)
         return;
     }
 
-    Vetor<HashNode<string, int>> lista = freq.pegarTodosOsNodos();
+    Vetor<HashNode<string, int> *> lista = freq.pegarTodosOsNosPtr();
     if (lista.size() == 0)
     {
         cout << "[NuvemPalavras] Nenhuma palavra encontrada.\n";
@@ -84,7 +84,7 @@ void gerarNuvemDePalavras(const string &textoSanitizado, int topN)
 
     for (int i = 0; i < exibir; i++)
     {
-        cout << lista[i].chave << " (" << lista[i].valor << ")\n";
+        cout << lista[i]->chave << " (" << lista[i]->valor << ")\n";
     }
 
     cout << string(40, '=') << "\n";

@@ -174,6 +174,15 @@ public:
                 nodos.push_back(baldes[i][j]);
         return nodos;
     }
+
+    Vetor<HashNode<K, V> *> pegarTodosOsNosPtr() const
+    {
+        Vetor<HashNode<K, V> *> ptrs;
+        for (int i = 0; i < capacidade; i++)
+            for (int j = 0; j < baldes[i].size(); j++)
+                ptrs.push_back(&baldes[i][j]);
+        return ptrs;
+    }
 };
 
 #endif
