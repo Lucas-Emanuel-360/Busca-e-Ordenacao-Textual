@@ -80,9 +80,7 @@ static Vetor<Sugestao> buscarSugestoes(
 
     for (int i = 0; i < sugestoes.size(); i++)
         for (int j = i + 1; j < sugestoes.size(); j++)
-            if (sugestoes[j].distancia < sugestoes[i].distancia ||
-                (sugestoes[j].distancia == sugestoes[i].distancia &&
-                 sugestoes[j].palavra.size() < sugestoes[i].palavra.size()))
+            if (sugestoes[j].distancia < sugestoes[i].distancia)
             {
                 Sugestao tmp = sugestoes[i];
                 sugestoes[i] = sugestoes[j];
