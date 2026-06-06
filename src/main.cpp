@@ -1,9 +1,8 @@
 #include <iostream>
 #include <string>
 #include "../include/utils.hpp"
-
-// Aqui incluir os .hpp das tarefas quando forem criando
- #include "../include/kmp.hpp"
+#include "../include/kmp.hpp"
+#include "../include/levenshtein.hpp"
 // #include "../include/hash.hpp"
 
 using namespace std;
@@ -23,26 +22,22 @@ void exibirMenu() {
 
 int main() {
     int opcao = 0;
-    string caminhoTexto = "data/texto_teste.txt";
+    string caminhoTexto      = "data/texto_teste.txt";
     string caminhoDicionario = "data/lexico.txt";
 
     cout << "[SISTEMA] Carregando arquivos...\n";
-    
-    // 1. Carrega o texto onde a busca (KMP) vai acontecer
+
     string textoSanitizado = lerArquivoESanitizar(caminhoTexto);
-    if(textoSanitizado == "") {
+    if (textoSanitizado.empty())
         cout << "[AVISO] Iniciando sem arquivo de texto de teste.\n";
-    } else {
+    else
         cout << "[SISTEMA] Texto de teste carregado com sucesso!\n";
-    }
-    
-    // 2. Carrega o lexico.txt (O dicionario para a Hash)
+
     string dicionarioSanitizado = lerArquivoESanitizar(caminhoDicionario);
-    if(dicionarioSanitizado == "") {
-        cout << "[AVISO] Iniciando sem dicionario. A verificacao ortografica nao vai funcionar.\n";
-    } else {
+    if (dicionarioSanitizado.empty())
+        cout << "[AVISO] Iniciando sem dicionario. Verificacao ortografica nao vai funcionar.\n";
+    else
         cout << "[SISTEMA] Dicionario (lexico.txt) carregado com sucesso!\n";
-    }
 
     while (opcao != 5) {
         exibirMenu();
@@ -50,32 +45,45 @@ int main() {
 
         switch (opcao) {
             case 1: {
-    cout << "\n[Tarefa 1] Iniciando modulo KMP...\n";
-    cout << "Digite a palavra que deseja buscar: ";
-    string palavra;
-    cin >> palavra;
-    
-    // Converte a palavra buscada para minúsculo para garantir o match com o texto sanitizado
-    for(int i = 0; i < palavra.length(); i++){
-        palavra[i] = tolower(palavra[i]);
-    }
-    
-    buscarKMP(textoSanitizado, palavra);
-    break;
-}
+                cout << "\n[Tarefa 1] Iniciando modulo KMP...\n";
+                cout << "Digite a palavra que deseja buscar: ";
+                string palavra;
+                cin >> palavra;
+                for (int i = 0; i < (int)palavra.length(); i++)
+                    palavra[i] = tolower(palavra[i]);
+                buscarKMP(textoSanitizado, palavra);
+                break;
+            }
+
             case 2:
                 cout << "\n[Tarefa 2] Iniciando modulo KMP Curinga...\n";
                 break;
+
             case 3:
-                cout << "\n[Tarefa 5] Iniciando Tabela Hash...\n";
+                cout << "\n[Tarefa 3] Iniciando Tabela Hash...\n";
                 // verificarOrtografia(textoSanitizado, dicionarioSanitizado);
                 break;
-            case 4:
-                cout << "\n[Tarefa 6] Iniciando Distancia de Levenshtein...\n";
+
+            case 4: {
+                cout << "\n[Tarefa 4] Iniciando Distancia de Levenshtein...\n";
+                if (dicionarioSanitizado.empty()) {
+                    cout << "[ERRO] Dicionario nao carregado. "
+                         << "Verifique se data/lexico.txt existe.\n";
+                } else if (textoSanitizado.empty()) {
+                    cout << "[ERRO] Texto nao carregado. "
+                         << "Verifique se data/texto_teste.txt existe.\n";
+                } else {
+                    // Passa filtroLetra = '\0': a funcao vai perguntar
+                    // ao usuario qual filtro usar ('a', 'q' ou nenhum)
+                    sugerirCorrecoes(textoSanitizado, dicionarioSanitizado);
+                }
                 break;
+            }
+
             case 5:
                 cout << "\nEncerrando o sistema. Ate logo!\n";
                 break;
+
             default:
                 cout << "\nOpcao invalida! Tente novamente.\n";
                 break;
