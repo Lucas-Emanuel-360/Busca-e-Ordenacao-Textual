@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TBO — KMP, Hash, Levenshtein &amp; WordCloud</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;1,300&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#08090f;
+  --bg2:#0e1018;
+  --bg3:#13161f;
+  --g:#00ffa3;
+  --p:#a78bfa;
+  --r:#ff6b8a;
+  --y:#fbbf24;
+  --text:#eef2ff;
+  --muted:#64748b;
+  --border:rgba(255,255,255,0.06);
+  --card:rgba(255,255,255,0.03);
+}
+html,body{width:100%;height:100%;background:var(--bg);color:var(--text);font-family:'Plus Jakarta Sans',sans-serif;overflow:hidden;cursor:default}
+
+/* ───── CANVAS BG ───── */
+#bg-canvas{position:fixed;inset:0;z-index:0;pointer-events:none}
+
+/* ───── DECK ───── */
+#deck{position:relative;width:100vw;height:100vh;z-index:1;overflow:hidden}
+
+.slide{
+  position:absolute;inset:0;
+  display:flex;flex-direction:column;justify-content:center;align-items:flex-start;
+  padding:6vh 8vw 8vh;
+  opacity:0;pointer-events:none;
+  transition:opacity .6s cubic-bezier(.4,0,.2,1),transform .6s cubic-bezier(.4,0,.2,1);
+  transform:translateY(24px);
+}
+.slide.active{opacity:1;transform:translateY(0);pointer-events:auto}
+.slide.out{opacity:0;transform:translateY(-24px)}
+
+/* ───── ANIM CHILDREN ───── */
+.slide.active [data-a]{animation:fadeUp .5s both}
+[data-a="1"]{animation-delay:.05s}[data-a="2"]{animation-delay:.15s}
+[data-a="3"]{animation-delay:.25s}[data-a="4"]{animation-delay:.35s}
+[data-a="5"]{animation-delay:.45s}[data-a="6"]{animation-delay:.55s}
+@keyframes fadeUp{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+
+/* ───── TYPE ───── */
+.eyebrow{
+  font-family:'JetBrains Mono',monospace;font-size:clamp(10px,1vw,12px);
+  letter-spacing:.2em;text-transform:uppercase;color:var(--g);
+  display:flex;align-items:center;gap:10px;margin-bottom:1.2rem;
+}
+.eyebrow::before{content:'//';opacity:.4}
+
+h1{font-family:'Syne',sans-serif;font-size:clamp(2.6rem,6.5vw,5.2rem);font-weight:800;line-height:1.02;letter-spacing:-.03em}
+h2{font-family:'Syne',sans-serif;font-size:clamp(1.6rem,3.5vw,3rem);font-weight:800;line-height:1.08;letter-spacing:-.02em}
+p{font-size:clamp(.85rem,1.3vw,1rem);line-height:1.8;color:rgba(238,242,255,.65)}
+b,strong{color:var(--text);font-weight:600}
+code{font-family:'JetBrains Mono',monospace;font-size:.85em;color:var(--g);background:rgba(0,255,163,.08);padding:1px 7px;border-radius:4px;letter-spacing:-.01em}
+
+.line{width:52px;height:2px;background:linear-gradient(90deg,var(--g),transparent);border-radius:2px;margin:1.4rem 0}
+
+/* ───── CARDS ───── */
+.card{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:1.4rem 1.8rem}
+.card-lbl{font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.15em;text-transform:uppercase;color:var(--muted);margin-bottom:.7rem}
+.card h4{font-family:'Syne',sans-serif;font-size:1.15rem;font-weight:700;margin-bottom:.4rem}
+.card p{font-size:.875rem}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:1rem;width:100%;max-width:860px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:.85rem;width:100%;max-width:860px}
+
+/* ───── BIG NUMBER ───── */
+.ghost-num{
+  font-family:'Syne',sans-serif;font-weight:800;
+  font-size:clamp(6rem,15vw,13rem);line-height:1;
+  color:rgba(255,255,255,.025);letter-spacing:-.04em;
+  position:absolute;right:6vw;top:50%;transform:translateY(-50%);
+  pointer-events:none;user-select:none;
+}
+
+/* ───── BULLETS ───── */
+.blist{list-style:none;width:100%;max-width:820px}
+.blist li{
+  display:flex;align-items:flex-start;gap:14px;
+  padding:.95rem 0;border-bottom:1px solid var(--border);
+  font-size:clamp(.85rem,1.25vw,1rem);line-height:1.7;
+  color:rgba(238,242,255,.72)
+}
+.blist li:last-child{border-bottom:none}
+.bdi{flex:0 0 6px;height:6px;border-radius:50%;margin-top:.55rem}
+
+/* ───── PILLS ───── */
+.pill{display:inline-flex;align-items:center;gap:6px;font-family:'JetBrains Mono',monospace;font-size:11px;padding:5px 13px;border-radius:999px;border:1px solid}
+.pg{color:var(--g);border-color:rgba(0,255,163,.3);background:rgba(0,255,163,.06)}
+.pp{color:var(--p);border-color:rgba(167,139,250,.3);background:rgba(167,139,250,.06)}
+.pr{color:var(--r);border-color:rgba(255,107,138,.3);background:rgba(255,107,138,.06)}
+.py{color:var(--y);border-color:rgba(251,191,36,.3);background:rgba(251,191,36,.06)}
+
+/* ───── SLIDE 1 – COVER ───── */
+.name-row{display:flex;gap:.75rem;flex-wrap:wrap;margin-top:2.5rem}
+.nbadge{display:flex;align-items:center;gap:10px;border:1px solid var(--border);border-radius:999px;padding:7px 16px 7px 7px;background:rgba(255,255,255,.02);backdrop-filter:blur(10px)}
+.av{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:700}
+.av-g{background:rgba(0,255,163,.12);color:var(--g)}
+.av-p{background:rgba(167,139,250,.12);color:var(--p)}
+.nbadge span{font-size:.85rem;color:rgba(238,242,255,.8)}
+
+/* ───── KMP VISUALIZER ───── */
+#kmp-wrap{width:100%;max-width:860px;margin-top:1rem}
+.kmp-row{display:flex;gap:4px;margin-bottom:4px;flex-wrap:nowrap}
+.kmp-cell{
+  width:38px;height:38px;flex:0 0 38px;
+  border:1px solid var(--border);border-radius:8px;
+  display:flex;align-items:center;justify-content:center;
+  font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:500;
+  transition:background .3s,border-color .3s,color .3s,transform .2s;
+  color:rgba(238,242,255,.5);background:var(--card);
+}
+.kmp-cell.match{background:rgba(0,255,163,.15);border-color:rgba(0,255,163,.5);color:var(--g);transform:scale(1.08)}
+.kmp-cell.fail{background:rgba(255,107,138,.12);border-color:rgba(255,107,138,.4);color:var(--r)}
+.kmp-cell.active-ptr{border-color:var(--p);color:var(--p)}
+.kmp-cell.found{background:rgba(0,255,163,.25);border-color:var(--g);color:var(--g);transform:scale(1.1)}
+.kmp-lbl{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;margin-bottom:6px}
+.kmp-controls{display:flex;align-items:center;gap:10px;margin-top:1rem}
+.kbtn{
+  font-family:'JetBrains Mono',monospace;font-size:12px;
+  padding:8px 18px;border-radius:8px;border:1px solid var(--border);
+  background:rgba(255,255,255,.04);color:var(--text);cursor:pointer;
+  transition:border-color .2s,background .2s;
+}
+.kbtn:hover{border-color:var(--g);color:var(--g)}
+.kbtn.primary{border-color:rgba(0,255,163,.4);background:rgba(0,255,163,.08);color:var(--g)}
+.kmp-status{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted);padding:6px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px;min-width:180px;text-align:center}
+
+/* ───── HASH PIPELINE ───── */
+#hash-pipe{width:100%;max-width:860px;margin-top:1rem}
+.pipe-track{display:flex;align-items:center;gap:0}
+.pipe-node{
+  flex:1;border:1px solid var(--border);border-radius:14px;padding:.9rem 1rem;text-align:center;
+  background:var(--card);transition:border-color .4s,background .4s;
+}
+.pipe-node.lit-g{border-color:rgba(0,255,163,.5);background:rgba(0,255,163,.06)}
+.pipe-node.lit-p{border-color:rgba(167,139,250,.5);background:rgba(167,139,250,.06)}
+.pipe-node.lit-r{border-color:rgba(255,107,138,.5);background:rgba(255,107,138,.06)}
+.pipe-node.lit-y{border-color:rgba(251,191,36,.5);background:rgba(251,191,36,.06)}
+.pipe-nlbl{font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
+.pipe-val{font-family:'Syne',sans-serif;font-size:1.1rem;font-weight:700;transition:color .3s}
+.pipe-arrow{flex:0 0 28px;text-align:center;color:var(--muted);font-size:1rem;transition:color .4s}
+.pipe-arrow.lit{color:var(--g)}
+
+.bucket-grid{display:flex;gap:6px;margin-top:1rem;flex-wrap:wrap}
+.bucket{
+  display:flex;flex-direction:column;align-items:center;gap:4px;
+  border:1px solid var(--border);border-radius:10px;padding:8px 10px;min-width:70px;
+  font-family:'JetBrains Mono',monospace;font-size:10px;background:var(--card);
+  transition:border-color .3s,background .3s;
+}
+.bucket.active{border-color:rgba(0,255,163,.5);background:rgba(0,255,163,.06)}
+.bucket .b-idx{color:var(--muted);margin-bottom:2px}
+.bucket .b-item{color:var(--g);font-size:10px;background:rgba(0,255,163,.08);padding:2px 7px;border-radius:4px;white-space:nowrap}
+.bucket .b-empty{color:rgba(100,116,139,.3);font-size:9px}
+
+/* ───── HASH ANIM BTN ───── */
+#hash-input-row{display:flex;gap:8px;align-items:center;margin-top:1rem}
+#hash-word-in{
+  font-family:'JetBrains Mono',monospace;font-size:13px;
+  padding:8px 14px;border-radius:8px;border:1px solid var(--border);
+  background:rgba(255,255,255,.04);color:var(--text);outline:none;width:160px;
+  transition:border-color .2s;
+}
+#hash-word-in:focus{border-color:rgba(0,255,163,.5)}
+#hash-word-in::placeholder{color:var(--muted)}
+
+/* ───── FINAL SLIDE ───── */
+.final-grid{display:grid;grid-template-columns:1fr 1fr;gap:.75rem;width:100%;max-width:700px;margin-top:1.5rem}
+.fg-card{border:1px solid var(--border);border-radius:14px;padding:1.2rem 1.4rem;background:var(--card)}
+.fg-card .fg-lbl{font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:.4rem}
+.fg-card .fg-val{font-family:'Syne',sans-serif;font-size:1.4rem;font-weight:800}
+
+/* ───── PROGRESS / NAV ───── */
+#progress{position:fixed;bottom:0;left:0;right:0;height:2px;background:rgba(255,255,255,.04);z-index:200}
+#pbar{height:100%;background:linear-gradient(90deg,var(--g),var(--p));transition:width .4s ease}
+#counter{position:fixed;bottom:1.4rem;right:2rem;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted);z-index:200}
+#counter span{color:var(--text)}
+#dots{position:fixed;bottom:1.35rem;left:50%;transform:translateX(-50%);display:flex;gap:8px;z-index:200}
+.dot{width:5px;height:5px;border-radius:50%;background:rgba(255,255,255,.2);cursor:pointer;transition:background .3s,transform .3s}
+.dot.on{background:var(--g);transform:scale(1.5)}
+#arrows{position:fixed;bottom:1rem;right:6rem;display:flex;gap:6px;z-index:200}
+.abtn{width:34px;height:34px;border:1px solid var(--border);border-radius:8px;background:rgba(255,255,255,.03);color:var(--muted);font-size:1rem;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:border-color .2s,color .2s}
+.abtn:hover{border-color:var(--g);color:var(--g)}
+
+/* ───── SLIDE 3: SPLIT ───── */
+.split{display:flex;align-items:stretch;gap:1rem;width:100%;max-width:860px;margin-top:1rem}
+.split-side{flex:1;border:1px solid var(--border);border-radius:18px;padding:1.4rem 1.8rem;background:var(--card);display:flex;flex-direction:column;gap:.6rem}
+.split-side.bad{border-color:rgba(255,107,138,.2)}
+.split-side.good{border-color:rgba(0,255,163,.2)}
+.side-tag{display:inline-flex;align-items:center;gap:6px;font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;padding:4px 10px;border-radius:6px;width:fit-content;margin-bottom:.3rem}
+.side-tag.bad{color:var(--r);background:rgba(255,107,138,.08);border:1px solid rgba(255,107,138,.2)}
+.side-tag.good{color:var(--g);background:rgba(0,255,163,.08);border:1px solid rgba(0,255,163,.2)}
+.side-tag.neutral{color:var(--p);background:rgba(167,139,250,.08);border:1px solid rgba(167,139,250,.2)}
+.big-o{font-family:'Syne',sans-serif;font-size:2.2rem;font-weight:800;line-height:1}
+
+/* ───── LEVENSHTEIN MATRIX ───── */
+.lev-wrap{width:100%;max-width:860px;margin-top:.8rem}
+.lev-inputs{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:.8rem}
+.lev-in{
+  font-family:'JetBrains Mono',monospace;font-size:13px;
+  padding:8px 14px;border-radius:8px;border:1px solid var(--border);
+  background:rgba(255,255,255,.04);color:var(--text);outline:none;width:140px;
+  transition:border-color .2s;text-transform:lowercase;
+}
+.lev-in:focus{border-color:rgba(167,139,250,.5)}
+.lev-in::placeholder{color:var(--muted)}
+.lev-matrix-wrap{overflow-x:auto;margin-top:.4rem}
+.lev-table{border-collapse:separate;border-spacing:3px}
+.lev-cell{
+  width:34px;height:34px;border-radius:7px;border:1px solid var(--border);
+  display:flex;align-items:center;justify-content:center;
+  font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:500;
+  transition:background .25s,border-color .25s,color .25s;
+  color:rgba(238,242,255,.4);background:var(--card);
+}
+.lev-cell.lhdr{background:transparent;border-color:transparent;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.05em}
+.lev-cell.lv0{background:rgba(0,255,163,.15);border-color:rgba(0,255,163,.4);color:var(--g)}
+.lev-cell.lv1{background:rgba(251,191,36,.12);border-color:rgba(251,191,36,.3);color:var(--y)}
+.lev-cell.lv2{background:rgba(255,107,138,.12);border-color:rgba(255,107,138,.3);color:var(--r)}
+.lev-cell.lv3{background:rgba(255,107,138,.22);border-color:rgba(255,107,138,.55);color:var(--r)}
+.lev-cell.path{outline:2px solid var(--p);outline-offset:-1px}
+.lev-result{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--muted);margin-top:.6rem;padding:7px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px;display:inline-block}
+.lev-result b{color:var(--p)}
+
+/* ───── WORDCLOUD PIPE ───── */
+.wc-pipe{display:flex;align-items:center;gap:0;width:100%;max-width:860px;margin-top:.6rem}
+.wc-node{
+  flex:1;border:1px solid var(--border);border-radius:14px;padding:.75rem .8rem;text-align:center;
+  background:var(--card);transition:border-color .4s,background .4s;
+}
+.wc-node.lit-g{border-color:rgba(0,255,163,.5);background:rgba(0,255,163,.06)}
+.wc-node.lit-p{border-color:rgba(167,139,250,.5);background:rgba(167,139,250,.06)}
+.wc-node.lit-r{border-color:rgba(255,107,138,.5);background:rgba(255,107,138,.06)}
+.wc-node.lit-y{border-color:rgba(251,191,36,.5);background:rgba(251,191,36,.06)}
+.wc-nlbl{font-family:'JetBrains Mono',monospace;font-size:8px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.wc-val{font-family:'Syne',sans-serif;font-size:.95rem;font-weight:700;line-height:1.2}
+.wc-arrow{flex:0 0 22px;text-align:center;color:var(--muted);font-size:.9rem}
+
+.wc-freq{margin-top:.8rem;width:100%;max-width:860px}
+.wc-row{
+  display:flex;align-items:center;gap:12px;
+  padding:.5rem 0;border-bottom:1px solid var(--border);
+  font-family:'JetBrains Mono',monospace;font-size:12px;
+  opacity:0;transform:translateX(-12px);
+  transition:opacity .3s,transform .3s;
+}
+.wc-row.show{opacity:1;transform:none}
+.wc-row:last-child{border-bottom:none}
+.wc-rank{color:var(--muted);width:20px;text-align:right;flex:0 0 20px}
+.wc-word{color:var(--text);flex:0 0 100px}
+.wc-count{color:var(--p);flex:0 0 55px;text-align:right}
+.wc-bar-bg{flex:1;height:4px;background:rgba(255,255,255,.05);border-radius:2px;overflow:hidden}
+.wc-bar-fill{height:100%;background:linear-gradient(90deg,var(--p),var(--g));border-radius:2px;width:0;transition:width .6s cubic-bezier(.4,0,.2,1)}
+
+.wc-input-row{display:flex;gap:8px;align-items:center;margin-top:.8rem}
+#wc-text-in{
+  font-family:'JetBrains Mono',monospace;font-size:12px;
+  padding:8px 14px;border-radius:8px;border:1px solid var(--border);
+  background:rgba(255,255,255,.04);color:var(--text);outline:none;width:320px;
+  transition:border-color .2s;
+}
+#wc-text-in:focus{border-color:rgba(167,139,250,.5)}
+#wc-text-in::placeholder{color:var(--muted)}
+</style>
+</head>
+<body>
+
+<canvas id="bg-canvas"></canvas>
+
+<div id="deck">
+
+<!-- ══ S1 COVER ══ -->
+<div class="slide active" id="s1">
+  <div class="ghost-num">TBO</div>
+  <div class="eyebrow" data-a="1">Teoria e Bases de Dados Organizadas</div>
+  <h1 data-a="2">Busca <span style="color:var(--g)">KMP</span><br>&amp; Tabela <span style="color:var(--p)">Hash</span></h1>
+  <div class="line" data-a="3"></div>
+  <p data-a="4" style="max-width:460px">Sanitização de texto, busca exata, busca com curinga e verificação ortográfica — construídos do zero em C++.</p>
+  <div class="name-row" data-a="5">
+    <div class="nbadge"><div class="av av-g">LE</div><span>Lucas Emanuel Rodrigues Silva Maia</span></div>
+    <div class="nbadge"><div class="av av-p">ES</div><span>Estevão Ribeiro Santos</span></div>
+  </div>
+  <div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1.4rem" data-a="6">
+    <span class="pill pg">KMP</span><span class="pill pp">Tabela Hash</span><span class="pill pr">Curinga</span><span class="pill py">Sanitização</span>
+  </div>
+</div>
+
+<!-- ══ S2 SANITIZAÇÃO ══ -->
+<div class="slide" id="s2">
+  <div class="ghost-num">01</div>
+  <div class="eyebrow" data-a="1">Fundação do projeto</div>
+  <h2 data-a="2">Arquitetura &amp; Sanitização</h2>
+  <div class="line" data-a="3"></div>
+  <ul class="blist" data-a="4">
+    <li>
+      <span class="bdi" style="background:var(--r)"></span>
+      <span><b>Problema:</b> textos brutos têm pontuação, maiúsculas e UTF-8 com acentos — ruído que quebra indexação e buscas.</span>
+    </li>
+    <li>
+      <span class="bdi" style="background:var(--g)"></span>
+      <span><b>Solução:</b> módulo <code>utils.cpp</code> lê o arquivo linha por linha e entrega saída limpa, minúscula e sem pontuação.</span>
+    </li>
+    <li>
+      <span class="bdi" style="background:var(--p)"></span>
+      <span><b>Decisão de projeto:</b> remoção de acentos no código-fonte. Aceitamos o risco de colisão de homógrafos (<i>sabiá</i> vs <i>sabia</i>) em troca de estabilidade na Hash e robustez nas buscas do usuário.</span>
+    </li>
+    <li>
+      <span class="bdi" style="background:var(--y)"></span>
+      <span><b>Pipeline:</b> arquivo bruto → <code>normalize()</code> → remoção de pontuação → lowercase → tokens prontos para indexação.</span>
+    </li>
+  </ul>
+</div>
+
+<!-- ══ S3 KMP CONCEITO ══ -->
+<div class="slide" id="s3">
+  <div class="ghost-num">02</div>
+  <div class="eyebrow" data-a="1">Tarefa 1 — Busca Exata</div>
+  <h2 data-a="2">Knuth-Morris-Pratt</h2>
+  <div class="line" data-a="3"></div>
+  <div class="split" data-a="4">
+    <div class="split-side bad">
+      <div class="side-tag bad">✕ Força Bruta</div>
+      <div class="big-o" style="color:var(--r)">O(N·M)</div>
+      <p>O ponteiro do texto <b>recua</b> a cada falha. Para cada posição, comparamos até M caracteres — trabalho redundante.</p>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:11px;color:rgba(255,107,138,.7);margin-top:.5rem">← texto retrocede sempre</div>
+    </div>
+    <div class="split-side good">
+      <div class="side-tag good">✓ KMP</div>
+      <div class="big-o" style="color:var(--g)">O(N)</div>
+      <p>O índice <code>i</code> no texto <b>nunca recua</b>. O vetor <code>LPS</code> guarda atalhos para o padrão.</p>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:11px;color:rgba(0,255,163,.7);margin-top:.5rem">→ texto só avança</div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:.9rem;max-width:860px" data-a="5">
+    <div class="card-lbl">O que é o vetor LPS?</div>
+    <p>Longest Proper Prefix which is also Suffix — para cada posição do padrão armazena o maior prefixo que também é sufixo. Na falha, saltamos direto para a posição correta sem reiniciar do zero.</p>
+  </div>
+</div>
+
+<!-- ══ S4 KMP INTERATIVO ══ -->
+<div class="slide" id="s4">
+  <div class="ghost-num">02</div>
+  <div class="eyebrow" data-a="1">Visualizador — Busca Exata</div>
+  <h2 data-a="2">KMP em ação</h2>
+  <div class="line" data-a="3"></div>
+  <div id="kmp-wrap" data-a="4">
+    <div class="kmp-lbl">Texto</div>
+    <div class="kmp-row" id="kmp-text-row"></div>
+    <div class="kmp-lbl" style="margin-top:.7rem">Padrão</div>
+    <div class="kmp-row" id="kmp-pat-row"></div>
+    <div class="kmp-controls">
+      <button class="kbtn primary" id="kmp-step">Avançar passo →</button>
+      <button class="kbtn" id="kmp-reset">Reiniciar</button>
+      <div class="kmp-status" id="kmp-status">Pronto para iniciar</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ S5 CURINGA ══ -->
+<div class="slide" id="s5">
+  <div class="ghost-num">03</div>
+  <div class="eyebrow" data-a="1">Tarefa 2 — Busca com Curinga</div>
+  <h2 data-a="2">Adaptando o KMP para <code>*</code></h2>
+  <div class="line" data-a="3"></div>
+  <ul class="blist" data-a="4">
+    <li>
+      <span class="bdi" style="background:var(--p)"></span>
+      <span><b>Desafio:</b> aceitar <code>*</code> como caractere universal — deve casar com qualquer letra sem gerar falsos positivos.</span>
+    </li>
+    <li>
+      <span class="bdi" style="background:var(--g)"></span>
+      <span><b>Decisão:</b> o curinga <b>não participa</b> da construção do vetor LPS — a regra especial fica isolada somente no laço de varredura final.</span>
+    </li>
+    <li>
+      <span class="bdi" style="background:var(--r)"></span>
+      <span><b>Por quê?</b> Se <code>*</code> entrasse no LPS, buscar <code>b*rce</code> bagunçaria os saltos e retornaria falsos positivos como <code>terce</code>. Isolando a regra, a matemática do LPS permanece intacta.</span>
+    </li>
+  </ul>
+  <div class="grid2" style="margin-top:1rem" data-a="5">
+    <div class="card" style="border-color:rgba(255,107,138,.2)">
+      <div class="card-lbl">❌ Errado — curinga no LPS</div>
+      <code style="font-size:.8rem;display:block;margin-top:.3rem">b*rce → LPS corrompido<br>→ casa "terce" (falso +)</code>
+    </div>
+    <div class="card" style="border-color:rgba(0,255,163,.2)">
+      <div class="card-lbl">✅ Correto — curinga isolado</div>
+      <code style="font-size:.8rem;display:block;margin-top:.3rem">b*rce → LPS sem '*'<br>→ '*' checado no scan</code>
+    </div>
+  </div>
+</div>
+
+<!-- ══ S6 HASH ══ -->
+<div class="slide" id="s6">
+  <div class="ghost-num">04</div>
+  <div class="eyebrow" data-a="1">Tarefa 3 — Verificação Ortográfica</div>
+  <h2 data-a="2">Tabela Hash interativa</h2>
+  <div class="line" data-a="3"></div>
+
+  <div id="hash-wrap" data-a="4" style="width:100%;max-width:860px">
+    <div class="pipe-track" id="pipe-track">
+      <div class="pipe-node" id="pn0"><div class="pipe-nlbl">Entrada</div><div class="pipe-val" id="pv0">"sabia"</div></div>
+      <div class="pipe-arrow" id="pa0">→</div>
+      <div class="pipe-node" id="pn1"><div class="pipe-nlbl">Rolling ×31</div><div class="pipe-val" id="pv1">hash(w)</div></div>
+      <div class="pipe-arrow" id="pa1">→</div>
+      <div class="pipe-node" id="pn2"><div class="pipe-nlbl">% 10007</div><div class="pipe-val" id="pv2">idx</div></div>
+      <div class="pipe-arrow" id="pa2">→</div>
+      <div class="pipe-node" id="pn3"><div class="pipe-nlbl">Bucket</div><div class="pipe-val" id="pv3">[ ]</div></div>
+    </div>
+    <div id="hash-input-row">
+      <input id="hash-word-in" placeholder="Digite uma palavra…" maxlength="16" autocomplete="off" spellcheck="false">
+      <button class="kbtn primary" id="hash-insert-btn">Inserir →</button>
+      <button class="kbtn" id="hash-clear-btn">Limpar</button>
+      <div class="kmp-status" id="hash-status">Tabela vazia</div>
+    </div>
+    <div class="kmp-lbl" style="margin-top:1rem">Buckets (amostra — índices activos)</div>
+    <div class="bucket-grid" id="bucket-grid">
+      <div class="bucket"><div class="b-idx">—</div><div class="b-empty">vazio</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ S7 LEVENSHTEIN CONCEITO ══ -->
+<div class="slide" id="s7">
+  <div class="ghost-num">05</div>
+  <div class="eyebrow" data-a="1">Tarefa 4 — Sugestão de Correção</div>
+  <h2 data-a="2">Distância de Levenshtein <span style="color:var(--p);font-size:.6em">(OSA)</span></h2>
+  <div class="line" data-a="3"></div>
+  <div class="split" data-a="4">
+    <div class="split-side bad">
+      <div class="side-tag bad">Levenshtein Clássico</div>
+      <p style="margin-bottom:.6rem">3 operações sobre os caracteres:</p>
+      <ul class="blist">
+        <li style="padding:.4rem 0"><span class="bdi" style="background:var(--r)"></span><span><b>Inserção</b> — adiciona um caractere</span></li>
+        <li style="padding:.4rem 0"><span class="bdi" style="background:var(--r)"></span><span><b>Remoção</b> — remove um caractere</span></li>
+        <li style="padding:.4rem 0;border:none"><span class="bdi" style="background:var(--r)"></span><span><b>Substituição</b> — troca um por outro</span></li>
+      </ul>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:10px;color:rgba(255,107,138,.6);margin-top:.4rem">"ab" → "ba" custa 2</div>
+    </div>
+    <div class="split-side good">
+      <div class="side-tag good">OSA — nossa escolha</div>
+      <p style="margin-bottom:.6rem">+1 operação extra:</p>
+      <ul class="blist">
+        <li style="padding:.4rem 0"><span class="bdi" style="background:var(--g)"></span><span><b>Inserção, Remoção, Substituição</b></span></li>
+        <li style="padding:.4rem 0;border:none"><span class="bdi" style="background:var(--g)"></span><span><b>Transposição</b> de adjacentes — troca "ab" ↔ "ba" por custo <b>1</b></span></li>
+      </ul>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:10px;color:rgba(0,255,163,.7);margin-top:.4rem">"algorimto" → "algoritmo" = dist 1</div>
+    </div>
+  </div>
+  <div class="grid2" style="margin-top:.8rem" data-a="5">
+    <div class="card">
+      <div class="card-lbl">Complexidade</div>
+      <p><b>O(m × n)</b> tempo e espaço — matriz alocada manualmente com <code>int**</code>, sem <code>std::vector</code>.</p>
+    </div>
+    <div class="card">
+      <div class="card-lbl">Otimização de largura de banda</div>
+      <p>Antes de calcular a matriz, descartamos palavras cuja <b>diferença de tamanho</b> já excede <code>maxDistancia</code> — evita O(m×n) para a maioria das 143 k palavras do léxico.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ══ S8 LEVENSHTEIN INTERATIVO ══ -->
+<div class="slide" id="s8">
+  <div class="ghost-num">05</div>
+  <div class="eyebrow" data-a="1">Visualizador — Distância de Edição</div>
+  <h2 data-a="2">Matriz DP em ação</h2>
+  <div class="line" data-a="3"></div>
+  <div class="lev-wrap" data-a="4">
+    <div class="lev-inputs">
+      <input class="lev-in" id="lev-a" placeholder="palavra A" maxlength="10" value="algoritmo" autocomplete="off" spellcheck="false">
+      <input class="lev-in" id="lev-b" placeholder="palavra B" maxlength="10" value="algorimto" autocomplete="off" spellcheck="false">
+      <button class="kbtn primary" id="lev-calc">Calcular matriz →</button>
+      <div class="kmp-status" id="lev-status">Digite as palavras e calcule</div>
+    </div>
+    <div class="lev-matrix-wrap" id="lev-matrix-wrap"></div>
+    <div id="lev-result-lbl"></div>
+  </div>
+</div>
+
+<!-- ══ S9 WORDCLOUD ══ -->
+<div class="slide" id="s9">
+  <div class="ghost-num">06</div>
+  <div class="eyebrow" data-a="1">Tarefa 5 — Nuvem de Palavras</div>
+  <h2 data-a="2"><code style="font-size:.7em">TabelaHashGen</code> + <code style="font-size:.7em">QuickSort</code></h2>
+  <div class="line" data-a="3"></div>
+
+  <div class="wc-pipe" data-a="4">
+    <div class="wc-node" id="wcn0"><div class="wc-nlbl">Texto tokenizado</div><div class="wc-val">palavras</div></div>
+    <div class="wc-arrow">→</div>
+    <div class="wc-node" id="wcn1"><div class="wc-nlbl">TabelaHashGen</div><div class="wc-val">freq[w]++</div></div>
+    <div class="wc-arrow">→</div>
+    <div class="wc-node" id="wcn2"><div class="wc-nlbl">pegarTodosOsNodos</div><div class="wc-val">Vetor&lt;Node&gt;</div></div>
+    <div class="wc-arrow">→</div>
+    <div class="wc-node" id="wcn3"><div class="wc-nlbl">QuickSort</div><div class="wc-val">desc. freq</div></div>
+    <div class="wc-arrow">→</div>
+    <div class="wc-node" id="wcn4"><div class="wc-nlbl">Saída</div><div class="wc-val">Top N</div></div>
+  </div>
+
+  <div style="display:flex;gap:.8rem;width:100%;max-width:860px;margin-top:.8rem" data-a="5">
+    <div style="flex:1">
+      <div class="wc-input-row">
+        <input id="wc-text-in" placeholder="Digite um parágrafo de texto…" autocomplete="off" spellcheck="false">
+        <button class="kbtn primary" id="wc-run">Analisar →</button>
+        <button class="kbtn" id="wc-clear">Limpar</button>
+      </div>
+      <div class="wc-freq" id="wc-freq"></div>
+    </div>
+    <div style="flex:0 0 220px;display:flex;flex-direction:column;gap:.5rem">
+      <div class="card" style="border-color:rgba(0,255,163,.2)">
+        <div class="card-lbl">Rehash automático</div>
+        <p style="font-size:.8rem">Quando <b>carga &gt; 75%</b>, a tabela dobra a capacidade e redistribui todos os elementos — nenhuma colisão degrada a O(n).</p>
+      </div>
+      <div class="card" style="border-color:rgba(167,139,250,.2)">
+        <div class="card-lbl">Sem STL de ordenação</div>
+        <p style="font-size:.8rem"><code>quickSort()</code> implementado à mão sobre o <code>Vetor&lt;HashNode&gt;</code> — sem <code>std::sort</code> nem <code>std::unordered_map</code>.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ S10 FINAL ══ -->
+<div class="slide" id="s10">
+  <div class="ghost-num">FIN</div>
+  <div class="eyebrow" data-a="1">Obrigado pela atenção</div>
+  <h1 data-a="2">Demo <span style="color:var(--g)">prática</span><br><span style="font-size:.55em;color:var(--muted);font-weight:400;letter-spacing:-.01em">testes no terminal C++</span></h1>
+  <div class="line" data-a="3"></div>
+  <div class="final-grid" data-a="4">
+    <div class="fg-card" style="border-color:rgba(0,255,163,.2)"><div class="fg-lbl">Busca exata (KMP)</div><div class="fg-val" style="color:var(--g)">O(N)</div></div>
+    <div class="fg-card" style="border-color:rgba(167,139,250,.2)"><div class="fg-lbl">Verificação hash</div><div class="fg-val" style="color:var(--p)">O(1)</div></div>
+    <div class="fg-card" style="border-color:rgba(255,107,138,.2)"><div class="fg-lbl">Distância de edição</div><div class="fg-val" style="color:var(--r)">O(m·n)</div></div>
+    <div class="fg-card" style="border-color:rgba(251,191,36,.2)"><div class="fg-lbl">Ordenação freq.</div><div class="fg-val" style="color:var(--y)">QuickSort</div></div>
+    <div class="fg-card" style="border-color:rgba(0,255,163,.2)"><div class="fg-lbl">Léxico carregado</div><div class="fg-val" style="color:var(--g)">143 k</div></div>
+    <div class="fg-card" style="border-color:rgba(167,139,250,.2)"><div class="fg-lbl">Rehash automático</div><div class="fg-val" style="color:var(--p)">carga 75%</div></div>
+  </div>
+  <div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1.2rem" data-a="5">
+    <span class="pill pg">KMP — nunca recua</span>
+    <span class="pill pp">OSA — transposição</span>
+    <span class="pill pr">QuickSort manual</span>
+    <span class="pill py">TabelaHashGen + rehash</span>
+  </div>
+</div>
+
+</div><!-- #deck -->
+
+<div id="progress"><div id="pbar"></div></div>
+<div id="counter"><span id="cur">1</span> / <span id="total-lbl">10</span></div>
+<div id="dots"></div>
+<div id="arrows">
+  <button class="abtn" id="prev">←</button>
+  <button class="abtn" id="next">→</button>
+</div>
+
+<script>
+/* ══════════════ BACKGROUND PARTICLES ══════════════ */
+(function(){
+  const c=document.getElementById('bg-canvas');
+  const ctx=c.getContext('2d');
+  let W,H,pts;
+  function resize(){W=c.width=innerWidth;H=c.height=innerHeight;pts=Array.from({length:55},()=>({x:Math.random()*W,y:Math.random()*H,vx:(Math.random()-.5)*.18,vy:(Math.random()-.5)*.18,r:Math.random()*1.4+.4}))}
+  resize();window.addEventListener('resize',resize);
+  function frame(){
+    ctx.clearRect(0,0,W,H);
+    pts.forEach(p=>{
+      p.x+=p.vx;p.y+=p.vy;
+      if(p.x<0)p.x=W;if(p.x>W)p.x=0;
+      if(p.y<0)p.y=H;if(p.y>H)p.y=0;
+      ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
+      ctx.fillStyle='rgba(100,120,180,.35)';ctx.fill();
+    });
+    pts.forEach((a,i)=>pts.slice(i+1).forEach(b=>{
+      const d=Math.hypot(a.x-b.x,a.y-b.y);
+      if(d<110){ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);
+        ctx.strokeStyle=`rgba(100,120,180,${.07*(1-d/110)})`;ctx.lineWidth=.6;ctx.stroke();}
+    }));
+    requestAnimationFrame(frame);
+  }
+  frame();
+})();
+
+/* ══════════════ SLIDE ENGINE ══════════════ */
+const slides=Array.from(document.querySelectorAll('.slide'));
+const total=slides.length;
+let cur=0;
+const dotsEl=document.getElementById('dots');
+const pbar=document.getElementById('pbar');
+const curEl=document.getElementById('cur');
+document.getElementById('total-lbl').textContent=total;
+slides.forEach((_,i)=>{const d=document.createElement('div');d.className='dot'+(i===0?' on':'');d.onclick=()=>go(i);dotsEl.appendChild(d);});
+function go(t){
+  if(t<0||t>=total||t===cur)return;
+  slides[cur].classList.remove('active');slides[cur].classList.add('out');
+  setTimeout(()=>slides[cur].classList.remove('out'),620);
+  cur=t;slides[cur].classList.add('active');
+  document.querySelectorAll('.dot').forEach((d,i)=>d.classList.toggle('on',i===cur));
+  pbar.style.width=((cur+1)/total*100)+'%';
+  curEl.textContent=cur+1;
+  if(cur===3)kmpReset();
+  if(cur===7)levCalc();
+  if(cur===8)wcInit();
+}
+document.getElementById('next').onclick=()=>go(cur+1);
+document.getElementById('prev').onclick=()=>go(cur-1);
+document.addEventListener('keydown',e=>{
+  if(['ArrowRight',' ','PageDown'].includes(e.key)){e.preventDefault();go(cur+1);}
+  if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();go(cur-1);}
+});
+let tx=0;
+document.addEventListener('touchstart',e=>{tx=e.touches[0].clientX;});
+document.addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-tx;if(Math.abs(dx)>50)go(dx<0?cur+1:cur-1);});
+pbar.style.width=(1/total*100)+'%';
+
+/* ══════════════ KMP VISUALIZER ══════════════ */
+const TEXT='ABABCABABABD';
+const PAT='ABABD';
+function buildLPS(p){
+  const l=new Array(p.length).fill(0);
+  let len=0,i=1;
+  while(i<p.length){if(p[i]===p[len]){l[i++]=++len;}else if(len){len=l[len-1];}else{l[i++]=0;}}
+  return l;
+}
+const LPS=buildLPS(PAT);
+let ki=0,kj=0,kFound=false,kDone=false;
+
+function kmpRender(hi=-1,hj=-1,found=false){
+  const tr=document.getElementById('kmp-text-row');
+  const pr=document.getElementById('kmp-pat-row');
+  tr.innerHTML='';pr.innerHTML='';
+  TEXT.split('').forEach((ch,i)=>{
+    const d=document.createElement('div');d.className='kmp-cell';
+    d.textContent=ch;
+    if(found&&i>=ki-PAT.length&&i<ki){d.classList.add('found');}
+    else if(i===hi&&!found){d.classList.add('active-ptr');}
+    tr.appendChild(d);
+  });
+  PAT.split('').forEach((ch,i)=>{
+    const d=document.createElement('div');d.className='kmp-cell';d.textContent=ch;
+    if(found){d.classList.add('found');}
+    else if(i<hj){d.classList.add('match');}
+    else if(i===hj&&hi>=0){d.classList.add('active-ptr');}
+    pr.appendChild(d);
+  });
+}
+
+function kmpStep(){
+  if(kDone)return;
+  const st=document.getElementById('kmp-status');
+  if(ki>=TEXT.length){kDone=true;st.textContent='Padrão não encontrado';kmpRender();return;}
+  if(TEXT[ki]===PAT[kj]){
+    ki++;kj++;
+    if(kj===PAT.length){
+      kFound=true;kDone=true;
+      kmpRender(ki,kj,true);
+      st.textContent='✓ Encontrado na posição '+(ki-PAT.length);
+      return;
+    }
+    kmpRender(ki,kj);
+    st.textContent='i='+ki+' j='+kj+' — Match "'+PAT[kj-1]+'"';
+  } else {
+    if(kj!==0){st.textContent='Falha — j salta para LPS['+(kj-1)+']='+LPS[kj-1];kj=LPS[kj-1];kmpRender(ki,kj);}
+    else{st.textContent='Falha — avança i='+(ki+1);kmpRender(ki,kj);ki++;}
+  }
+}
+function kmpReset(){ki=0;kj=0;kFound=false;kDone=false;kmpRender(0,0);document.getElementById('kmp-status').textContent='i=0  j=0 — pronto';}
+document.getElementById('kmp-step').onclick=kmpStep;
+document.getElementById('kmp-reset').onclick=kmpReset;
+kmpReset();
+
+/* ══════════════ HASH VISUALIZER ══════════════ */
+const hashTable={};
+function polyHash(w){let h=0;for(let i=0;i<w.length;i++)h=(h*31+w.charCodeAt(i))%10007;return h;}
+
+function animatePipe(word,idx,done){
+  const nodes=[document.getElementById('pn0'),document.getElementById('pn1'),document.getElementById('pn2'),document.getElementById('pn3')];
+  const vals=[document.getElementById('pv0'),document.getElementById('pv1'),document.getElementById('pv2'),document.getElementById('pv3')];
+  const arrows=[document.getElementById('pa0'),document.getElementById('pa1'),document.getElementById('pa2')];
+  const nodeColors=['lit-g','lit-p','lit-r','lit-y'];
+  nodes.forEach(n=>n.className='pipe-node');arrows.forEach(a=>a.className='pipe-arrow');
+  vals[0].textContent='"'+word+'"';vals[1].textContent='hash(w)';vals[2].textContent='idx';vals[3].textContent='[ ]';
+  vals[0].style.color='var(--text)';vals[1].style.color='var(--p)';vals[2].style.color='var(--g)';vals[3].style.color='var(--r)';
+  let step=0;
+  const steps=[
+    ()=>{nodes[0].classList.add(nodeColors[0]);},
+    ()=>{arrows[0].classList.add('lit');nodes[1].classList.add(nodeColors[1]);vals[1].textContent=polyHash(word);},
+    ()=>{arrows[1].classList.add('lit');nodes[2].classList.add(nodeColors[2]);vals[2].textContent=idx;},
+    ()=>{arrows[2].classList.add('lit');nodes[3].classList.add(nodeColors[3]);vals[3].textContent='['+word+']';done();}
+  ];
+  function next(){if(step<steps.length){steps[step++]();setTimeout(next,380);}}
+  next();
+}
+
+function renderBuckets(){
+  const bg=document.getElementById('bucket-grid');bg.innerHTML='';
+  const keys=Object.keys(hashTable);
+  if(keys.length===0){bg.innerHTML='<div class="bucket"><div class="b-idx">—</div><div class="b-empty">vazio</div></div>';return;}
+  keys.forEach(idx=>{
+    const b=document.createElement('div');b.className='bucket';
+    b.innerHTML='<div class="b-idx">'+idx+'</div>'+hashTable[idx].map(w=>'<div class="b-item">'+w+'</div>').join('');
+    bg.appendChild(b);
+  });
+  bg.querySelectorAll('.bucket').forEach((b,i)=>{if(i===keys.length-1)b.classList.add('active');});
+}
+
+document.getElementById('hash-insert-btn').onclick=function(){
+  const inp=document.getElementById('hash-word-in');
+  let w=inp.value.trim().toLowerCase();
+  if(!w){return;}
+  const idx=polyHash(w);
+  if(!hashTable[idx])hashTable[idx]=[];
+  if(!hashTable[idx].includes(w))hashTable[idx].push(w);
+  document.getElementById('hash-status').textContent='Inserindo…';
+  animatePipe(w,idx,()=>{
+    renderBuckets();
+    document.getElementById('hash-status').textContent='✓ "'+w+'" → bucket '+idx;
+  });
+  inp.value='';
+};
+document.getElementById('hash-clear-btn').onclick=function(){
+  for(const k in hashTable)delete hashTable[k];
+  renderBuckets();
+  document.getElementById('hash-status').textContent='Tabela limpa';
+  ['pn0','pn1','pn2','pn3'].forEach(id=>document.getElementById(id).className='pipe-node');
+  ['pa0','pa1','pa2'].forEach(id=>document.getElementById(id).className='pipe-arrow');
+  document.getElementById('pv1').textContent='hash(w)';
+  document.getElementById('pv2').textContent='idx';
+  document.getElementById('pv3').textContent='[ ]';
+};
+document.getElementById('hash-word-in').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('hash-insert-btn').click();});
+renderBuckets();
+
+/* ══════════════ LEVENSHTEIN MATRIX ══════════════ */
+function levOSA(a,b){
+  const m=a.length,n=b.length;
+  const dp=Array.from({length:m+1},(_,i)=>Array.from({length:n+1},(_,j)=>i===0?j:j===0?i:0));
+  for(let i=1;i<=m;i++){
+    for(let j=1;j<=n;j++){
+      const cost=a[i-1]===b[j-1]?0:1;
+      dp[i][j]=Math.min(dp[i-1][j]+1, dp[i][j-1]+1, dp[i-1][j-1]+cost);
+      if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])
+        dp[i][j]=Math.min(dp[i][j],dp[i-2][j-2]+1);
+    }
+  }
+  return dp;
+}
+
+function levTraceback(dp,a,b){
+  const path=new Set();
+  let i=a.length,j=b.length;
+  while(i>0||j>0){
+    path.add(i+','+j);
+    const cost=a[i-1]===b[j-1]?0:1;
+    if(i>0&&j>0&&dp[i][j]===dp[i-1][j-1]+cost){i--;j--;}
+    else if(i>0&&dp[i][j]===dp[i-1][j]+1){i--;}
+    else{j--;}
+  }
+  path.add('0,0');
+  return path;
+}
+
+function levRender(a,b){
+  const dp=levOSA(a,b);
+  const path=levTraceback(dp,a,b);
+  const wrap=document.getElementById('lev-matrix-wrap');
+  wrap.innerHTML='';
+  const tbl=document.createElement('table');
+  tbl.className='lev-table';
+
+  // header row
+  const hrow=document.createElement('tr');
+  ['','','...'].concat(b.split('')).forEach((ch,ci)=>{
+    const td=document.createElement('td');
+    const div=document.createElement('div');
+    div.className='lev-cell lhdr';
+    div.textContent=ci<=1?ch:ch;
+    td.appendChild(div);hrow.appendChild(td);
+  });
+  // fix header
+  const hrow2=document.createElement('tr');
+  const cells_h=[' ',' '].concat(b.split(''));
+  const row0=[' ',' '].concat(b.split(''));
+  tbl.innerHTML='';
+
+  // Rebuild properly: row0 = headers
+  for(let i=0;i<=a.length;i++){
+    const tr=document.createElement('tr');
+    for(let j=0;j<=b.length;j++){
+      const td=document.createElement('td');
+      const div=document.createElement('div');
+      if(i===0&&j===0){
+        div.className='lev-cell lhdr';div.textContent='';
+      } else if(i===0){
+        div.className='lev-cell lhdr';div.textContent=b[j-1];
+      } else if(j===0){
+        div.className='lev-cell lhdr';div.textContent=a[i-1];
+      } else {
+        const v=dp[i][j];
+        const cls=v===0?'lv0':v===1?'lv1':v===2?'lv2':'lv3';
+        div.className='lev-cell '+cls+(path.has(i+','+j)?' path':'');
+        div.textContent=v;
+      }
+      td.appendChild(div);tr.appendChild(td);
+    }
+    tbl.appendChild(tr);
+  }
+  wrap.appendChild(tbl);
+
+  const dist=dp[a.length][b.length];
+  const res=document.getElementById('lev-result-lbl');
+  res.innerHTML='<div class="lev-result">distância("'+a+'", "'+b+'") = <b>'+dist+'</b></div>';
+  const st=document.getElementById('lev-status');
+  st.textContent=dist===0?'Palavras idênticas':dist===1?'1 operação':dist+' operações';
+  st.style.color=dist<=1?'var(--g)':dist===2?'var(--y)':'var(--r)';
+}
+
+function levCalc(){
+  const a=document.getElementById('lev-a').value.trim().toLowerCase()||'algoritmo';
+  const b=document.getElementById('lev-b').value.trim().toLowerCase()||'algorimto';
+  levRender(a,b);
+}
+document.getElementById('lev-calc').onclick=levCalc;
+document.getElementById('lev-a').addEventListener('keydown',e=>{if(e.key==='Enter')levCalc();});
+document.getElementById('lev-b').addEventListener('keydown',e=>{if(e.key==='Enter')levCalc();});
+
+/* ══════════════ WORDCLOUD INTERACTIVE ══════════════ */
+function wcCountFreq(text){
+  const freq={};
+  text.toLowerCase().replace(/[^a-záàãâéêíóôõúüç\s]/g,'').split(/\s+/).forEach(w=>{
+    if(w.length>=2) freq[w]=(freq[w]||0)+1;
+  });
+  return freq;
+}
+
+function wcRender(freq){
+  const container=document.getElementById('wc-freq');
+  container.innerHTML='';
+  const entries=Object.entries(freq).sort((a,b)=>b[1]-a[1]).slice(0,7);
+  if(entries.length===0){container.innerHTML='<div style="font-family:\'JetBrains Mono\',monospace;font-size:11px;color:var(--muted);padding:.5rem 0">Nenhuma palavra encontrada.</div>';return;}
+  const maxF=entries[0][1];
+  entries.forEach(([w,f],i)=>{
+    const row=document.createElement('div');
+    row.className='wc-row';
+    row.innerHTML=`<span class="wc-rank">#${i+1}</span><span class="wc-word">${w}</span><span class="wc-count">${f}×</span><div class="wc-bar-bg"><div class="wc-bar-fill" style="width:0%" data-pct="${Math.round(f/maxF*100)}"></div></div>`;
+    container.appendChild(row);
+    setTimeout(()=>{
+      row.classList.add('show');
+      row.querySelector('.wc-bar-fill').style.width=row.querySelector('.wc-bar-fill').dataset.pct+'%';
+    },i*80+50);
+  });
+}
+
+function wcAnimatePipe(){
+  const nodes=['wcn0','wcn1','wcn2','wcn3','wcn4'];
+  const colors=['lit-g','lit-p','lit-r','lit-y','lit-g'];
+  nodes.forEach(id=>document.getElementById(id).className='wc-node');
+  nodes.forEach((id,i)=>{
+    setTimeout(()=>document.getElementById(id).classList.add(colors[i]),i*180);
+  });
+}
+
+function wcRun(){
+  const txt=document.getElementById('wc-text-in').value.trim();
+  if(!txt)return;
+  wcAnimatePipe();
+  setTimeout(()=>wcRender(wcCountFreq(txt)),nodes_delay=900);
+}
+
+function wcInit(){
+  const defaultText='a busca e a ordenacao sao fundamentais na ciencia da computacao a busca eficiente depende de boas estruturas de dados como a tabela hash e a arvore binaria a ordenacao rapida usa o quicksort que divide e conquista o problema a computacao moderna depende dessas tecnicas a cada dia';
+  document.getElementById('wc-text-in').value=defaultText;
+  wcAnimatePipe();
+  setTimeout(()=>wcRender(wcCountFreq(defaultText)),900);
+}
+
+document.getElementById('wc-run').onclick=wcRun;
+document.getElementById('wc-clear').onclick=()=>{
+  document.getElementById('wc-text-in').value='';
+  document.getElementById('wc-freq').innerHTML='';
+  ['wcn0','wcn1','wcn2','wcn3','wcn4'].forEach(id=>document.getElementById(id).className='wc-node');
+};
+document.getElementById('wc-text-in').addEventListener('keydown',e=>{if(e.key==='Enter')wcRun();});
+</script>
+</body>
+</html>
